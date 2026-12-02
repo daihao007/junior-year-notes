@@ -19,6 +19,8 @@ typedef struct SyntaxNode
     struct SyntaxNode **children;
     size_t childCount;
     size_t childCapacity;
+    // 语义分析绑定的符号表下标加一，0 表示此节点没有符号。
+    size_t symbolId;
 } SyntaxNode;
 
 SyntaxNode *createTokenNode(const Token *token);

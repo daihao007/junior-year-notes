@@ -32,7 +32,7 @@ static int isNode(const SyntaxNode *node, const char *name)
 }
 
 // 只找第一个同名的直接孩子，不递归找后代；多条 Stmt/Exp 必须另行遍历。
-static const SyntaxNode *findChild(
+static SyntaxNode *findChild(
     const SyntaxNode *node,
     const char *name)
 {
@@ -43,7 +43,7 @@ static const SyntaxNode *findChild(
 
     for (size_t i = 0; i < node->childCount; i++)
     {
-        const SyntaxNode *child = node->children[i];
+        SyntaxNode *child = node->children[i];
 
         if (isNode(child, name))
         {
@@ -71,10 +71,11 @@ static void reportSemanticError(
     }
 }
 
-// 取标识符 token 的 value，按当前作用域及父链查符号；未定义在名字处报 c。
+// context 提供当前作用域和错误表，identifier 是使用处的标识符节点。
+// 沿作用域链查找并返回符号，同时写入 symbolId。找不到时记录 c 并返回空指针。
 static const Symbol *resolveIdentifier(
     SemanticContext *context,
-    const SyntaxNode *identifier)
+    SyntaxNode *identifier)
 {
     if (context->memoryError ||
         identifier == NULL ||
@@ -91,6 +92,11 @@ static const Symbol *resolveIdentifier(
         reportSemanticError(context, token->line, 'c');
     }
 
+    if (symbol != NULL)
+    {
+        // 符号表扩容后指针可能变化，使用稳定的下标记录引用。
+        identifier->symbolId = (size_t)(symbol - context->symbols->symbols) + 1;
+    }
     return symbol;
 }
 
@@ -288,7 +294,8 @@ static DataType getLValType(
         return TYPE_ERROR;
     }
 
-    const SyntaxNode *identifier = findChild(node, "IDENFR");
+    SyntaxNode *identifier = findChild(node, "IDENFR");
+    // 取左值类型时一并绑定标识符，生成阶段可用这个编号读取对象。
     const Symbol *symbol = resolveIdentifier(context, identifier);
 
     if (symbol == NULL)
@@ -359,8 +366,8 @@ static DataType getCallType(
         return TYPE_ERROR;
     }
 
-    const SyntaxNode *identifier = findChild(node, "IDENFR");
-    //找到函数名
+    SyntaxNode *identifier = findChild(node, "IDENFR");
+    // 绑定调用处的函数名，后端据此选择对应的函数入口标签。
     const Symbol *function = resolveIdentifier(context, identifier);
 
     if (function == NULL)
@@ -625,7 +632,7 @@ static void registerDefinition(
         return;
     }
 
-    const SyntaxNode *identifier = findChild(definition, "IDENFR");
+    SyntaxNode *identifier = findChild(definition, "IDENFR");
 
     if (identifier == NULL || identifier->token == NULL)
     {
@@ -646,6 +653,11 @@ static void registerDefinition(
     symbol.line = identifier->token->line;
 
     int result = addSymbol(context->symbols, &symbol);
+    // 新符号追加在末尾，此时的 symbolCount 恰好是新下标加一。
+    if (result > 0)
+    {
+        identifier->symbolId = context->symbols->symbolCount;
+    }
 
     if (result == 0)
     {
@@ -1405,7 +1417,7 @@ static void analyzeFunction(
     // main 是关键字，不加入符号表。
     if (!isMain)
     {
-        const SyntaxNode *identifier = findChild(node, "IDENFR");
+        SyntaxNode *identifier = findChild(node, "IDENFR");
 
         if (identifier == NULL || identifier->token == NULL)
         {
@@ -1425,6 +1437,11 @@ static void analyzeFunction(
 
         // 此时仍在全局作用域，先登记函数名。
         int result = addSymbol(context->symbols, &function);
+        // 记录定义处的编号，使函数定义与调用处使用同一个 fN 编号。
+        if (result > 0)
+        {
+            identifier->symbolId = context->symbols->symbolCount;
+        }
 
         // addSymbol 已复制参数类型，释放临时数组。
         free(function.paramTypes);

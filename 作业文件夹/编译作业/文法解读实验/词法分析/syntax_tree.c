@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+// 从 token 创建终结符，供语法树引用。标识符的 symbolId 由语义阶段绑定。
 SyntaxNode *createTokenNode(const Token *token)
 {
     if (token == NULL)
@@ -22,10 +23,12 @@ SyntaxNode *createTokenNode(const Token *token)
     node->children = NULL;
     node->childCount = 0;
     node->childCapacity = 0;
+    node->symbolId = 0;
 
     return node;
 }
 
+// 按文法名称 name 创建空的非终结符节点，随后由构树过程追加其子节点。
 SyntaxNode *createNonterminalNode(const char *name)
 {
     if (name == NULL)
@@ -45,6 +48,7 @@ SyntaxNode *createNonterminalNode(const char *name)
     node->children = NULL;
     node->childCount = 0;
     node->childCapacity = 0;
+    node->symbolId = 0;
 
     return node;
 }

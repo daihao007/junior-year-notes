@@ -266,7 +266,10 @@ for expected in ("int", "char"):
 def build(executable, defines=(), source_dir=SOURCE_DIR):
     command = ["gcc", "-Wall", "-Wextra", "-Werror", "-std=c11"]
     command += [f"-D{define}" for define in defines]
-    command += [str(source_dir / name) for name in SOURCE_FILES]
+    sources = SOURCE_FILES
+    if (source_dir / "ir_gen.c").is_file():
+        sources += ("ir.c", "ir_gen.c", "mips.c")
+    command += [str(source_dir / name) for name in sources]
     command += ["-o", str(executable)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:

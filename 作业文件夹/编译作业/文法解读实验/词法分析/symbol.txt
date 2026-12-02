@@ -1,3 +1,11 @@
-1 x Int
-2 x Char
-3 x Int
+1 classify IntFunc
+1 toUpper CharFunc
+2 ch Char
+6 ch Char
+6 value Int
+8 input CharArray
+8 normalized CharArray
+8 count IntArray
+8 i Int
+8 kind Int
+8 score Int
