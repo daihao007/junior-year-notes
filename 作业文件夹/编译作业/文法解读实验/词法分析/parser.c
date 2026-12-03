@@ -7,6 +7,7 @@
 #include "syntax_tree.h"
 #include "error_list.h"
 #include "semantic.h"
+#include "ir_gen.h"
 
 #ifndef SYMBOL_OUTPUT_ENABLED
 #define SYMBOL_OUTPUT_ENABLED 1
@@ -14,6 +15,15 @@
 
 #ifndef PARSER_OUTPUT_ENABLED
 #define PARSER_OUTPUT_ENABLED 1
+#endif
+
+// 本地默认保留四元式输出，提交或计时时可关闭。
+#ifndef IR_OUTPUT_ENABLED
+#define IR_OUTPUT_ENABLED 1
+#endif
+
+#ifndef IR_OPTIMIZE_ENABLED
+#define IR_OPTIMIZE_ENABLED 0
 #endif
 
 #ifndef PARSER_DEBUG_ENABLED
@@ -1616,9 +1626,23 @@ const char *getDoubleCharType(int first, int second)
     return NULL;
 }
 
-// 编译器入口：词法扫描并存 token → 递归下降构树 → 语义分析 → 输出并释放资源。
-// 读取当前工作目录的 testfile.txt，分析 SysY 源码，不执行其中的语句。
-int main(){
+// 从当前目录读取 testfile.txt，依次进行词法分析、构树、语义检查和代码生成。
+// argc、argv 提供优化开关。IR 由生成器和 MIPS 后端共用，汇编由 MARS 执行。
+int main(int argc, char **argv)
+{
+    int enableOptimization = IR_OPTIMIZE_ENABLED;
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--opt") == 0)
+        {
+            enableOptimization = 1;
+        }
+        else if (strcmp(argv[i], "--no-opt") == 0)
+        {
+            enableOptimization = 0;
+        }
+    }
+
     FILE *source = fopen("testfile.txt", "r");
     if(source == NULL){
         perror("无法打开 testfile.txt");
@@ -2021,6 +2045,51 @@ int main(){
         lexicalErrorCount == 0 &&
         errors.size == 0;
 
+    // 用写模式清理历史输出。只有前端确认无错误才向文件写入本次代码。
+    int codegenOk = 1;
+    FILE *irOutput = IR_OUTPUT_ENABLED ? fopen("ir.txt", "w") : NULL;
+    FILE *mipsOutput = fopen("mips.txt", "w");
+
+    if ((IR_OUTPUT_ENABLED && irOutput == NULL) || mipsOutput == NULL)
+    {
+        codegenOk = 0;
+    }
+    else if (canOutputSymbols)
+    {
+        IrProgram ir;
+        initIrProgram(&ir);
+        // 树提供语法结构和 symbolId，符号表提供每个编号的类型与签名。
+        codegenOk = generateIr(&ir, parser.nodes[0], &symbols);
+        if (codegenOk && enableOptimization)
+        {
+            // 优化就地修改 IR，后续两份输出都基于这份修改后的数据。
+            optimizeIr(&ir);
+        }
+        if (codegenOk)
+        {
+            // 调试文件和 MIPS 后端都读取同一份 IR。
+            codegenOk = (irOutput == NULL || writeIr(irOutput, &ir))
+                     && writeMips(mipsOutput, &ir);
+        }
+        // 即使生成中途失败，也在这里回收已经分配的 IR 内存。
+        freeIrProgram(&ir);
+    }
+
+    // 两个文件分别关闭。即使一个文件关闭失败，也会关闭另一个。
+    if (irOutput != NULL && fclose(irOutput) != 0)
+    {
+        codegenOk = 0;
+    }
+    if (mipsOutput != NULL && fclose(mipsOutput) != 0)
+    {
+        codegenOk = 0;
+    }
+
+    if (!codegenOk)
+    {
+        fprintf(stderr, "Could not generate or write IR/MIPS\n");
+    }
+
     // 出错时输出空表，清除上一次运行留下的符号输出。
     SymbolTable emptySymbols = {0};
 
@@ -2088,5 +2157,5 @@ int main(){
     freeErrorList(&errors);
     fclose(lexer);
     fclose(source);
-    return !result || parser.memoryError || !semanticOk || !symbolOutputOk || !outputOk || !errorOutputOk;
+    return !result || parser.memoryError || !semanticOk || !symbolOutputOk || !outputOk || !errorOutputOk || !codegenOk;
 }
