@@ -46,6 +46,7 @@ static const SyntaxNode *findChild(const SyntaxNode *node, const char *name)
     {
         if (isNode(node->children[i], name))
         {
+            // 找到名称匹配的第一个直接孩子，返回给调用者继续处理该语法结构。
             return node->children[i];
         }
     }
@@ -86,6 +87,7 @@ static void emit(Generator *gen, IrOpcode op, IrOperand a, IrOperand b, IrOperan
 {
     if (!gen->failed && !emitIr(gen->program, (IrQuad){op, a, b, result}))
     {
+        // 已有错误时跳过追加。追加失败后记录状态，供外层停止生成。
         gen->failed = 1;
     }
 }
@@ -144,6 +146,7 @@ static int reserveFrame(Generator *gen, int length, int width)
     int64_t end = base + (int64_t)length * width;
     if (end > INT_MAX - 7)
     {
+        // 为整帧最后的 8 字节对齐预留最多 7 字节，避免向上取整时超出 int。
         gen->failed = 1;
         return 0;
     }
@@ -169,6 +172,7 @@ static IrOperand newLabel(Generator *gen)
 {
     if (gen->nextLabel == INT_MAX)
     {
+        // 下一个标签编号已经到达上限，生成失败，避免后面的自增溢出。
         gen->failed = 1;
         return none;
     }
@@ -218,6 +222,7 @@ static IrString decodeString(Generator *gen, const char *literal)
     unsigned char *bytes = malloc(rawLength);
     if (bytes == NULL)
     {
+        // 解码缓冲区分配失败，返回空字符串记录并设置失败状态。
         gen->failed = 1;
         return (IrString){0};
     }
@@ -228,6 +233,7 @@ static IrString decodeString(Generator *gen, const char *literal)
         unsigned char ch = (unsigned char)literal[i];
         if (ch == '\\' && i + 2 < rawLength)
         {
+            // 遇到反斜杠且结束引号前还有一个字节时，把转义序列解成一个字节。
             ch = decodeEscape((unsigned char)literal[++i]);
         }
         bytes[length++] = ch;
@@ -244,6 +250,7 @@ static Value generateNumber(const SyntaxNode *token)
     const char *text = token->token->value;
     if (isNode(token, "CHARCON"))
     {
+        // 字符字面量取引号内的字符，按需解码转义，然后返回字符立即数。
         int value = text[1] == '\\' ? decodeEscape((unsigned char)text[2])
                                     : (unsigned char)text[1];
         return immediateValue(TYPE_CHAR, value);
@@ -279,6 +286,7 @@ static IrOpcode binaryOpcode(const SyntaxNode *operatorNode)
     {
         if (isNode(operatorNode, operators[i].token))
         {
+            // 运算符的 token 类别匹配时返回相应的 IR 操作码，供表达式生成使用。
             return operators[i].op;
         }
     }
@@ -295,13 +303,16 @@ static Value generateOperation(Generator *gen, IrOpcode op, Value left, Value ri
 {
     if (gen->failed)
     {
+        // 此前已记录生成失败，交回错误类型和空操作数，停止当前运算。
         return (Value){none, TYPE_ERROR};
     }
     if (constant)
     {
+        // 常量模式直接在编译器里求值，供全局初值、数组长度等位置使用。
         int value;
         if (!evaluateIrOperation(op, left.operand.value, right.operand.value, &value))
         {
+            // 除零等无法合法求值的情况交给 failValue 标记，并结束当前运算。
             return failValue(gen);
         }
         return immediateValue(type, type == TYPE_CHAR ? value & 255 : value);
@@ -311,6 +322,7 @@ static Value generateOperation(Generator *gen, IrOpcode op, Value left, Value ri
     emit(gen, op, left.operand, right.operand, result);
     if (type == TYPE_CHAR && op != IR_TRUNC_CHAR)
     {
+        // 只有当前运算尚未截断时才补发 TRUNC_CHAR，避免重复执行截断。
         // char 算术逐步按 8 位无符号值回绕。
         emit(gen, IR_TRUNC_CHAR, result, none, result);
     }
@@ -329,10 +341,12 @@ static IrOperand arrayBase(Generator *gen, IrOperand object)
     // 数组形参的槽位中保存四字节指针。数组对象本身使用它的起始地址。
     if (storage->isArrayParameter)
     {
+        // 从数组形参的帧槽里读出调用者传来的四字节首地址。
         emit(gen, IR_LOAD, object, immediate(4), base);
     }
     else
     {
+        // 普通数组的对象本身就是那块存储，发出 ADDR 取得它的起始位置。
         emit(gen, IR_ADDR, object, none, base);
     }
     return base;
@@ -360,6 +374,7 @@ static IrOperand generateAddress(Generator *gen, const SyntaxNode *lval)
     IrOperand object = getObject(identifier);
     if (!isArray(symbol->type))
     {
+        // 标量的对象引用已经能指定访问目标，直接交给调用者。
         return object;
     }
 
@@ -367,6 +382,7 @@ static IrOperand generateAddress(Generator *gen, const SyntaxNode *lval)
     const SyntaxNode *index = findChild(lval, "Exp");
     if (index == NULL)
     {
+        // 左值引用整个数组，返回首地址。带下标时继续翻译下标和元素地址。
         return base;
     }
     Value subscript = generateExpression(gen, index, 0);
@@ -385,9 +401,11 @@ static Value generateLVal(Generator *gen, const SyntaxNode *lval, int constant)
     DataType type = index == NULL ? symbol->type : elementType(symbol->type);
     if (constant)
     {
+        // 常量模式从编译器的初值表读取数据，下标也要能在编译期计算。
         const IrObject *object = &gen->program->objects[identifier->symbolId];
         if (symbol->kind != SYMBOL_CONST || object->width == 0 || isArray(type))
         {
+            // 编译期取值要求已登记的 const 标量或 const 数组元素，条件不足时报告失败。
             return failValue(gen);
         }
 
@@ -395,6 +413,7 @@ static Value generateLVal(Generator *gen, const SyntaxNode *lval, int constant)
         int pos = index == NULL ? 0 : generateExpression(gen, index, 1).operand.value;
         if (gen->failed || pos < 0 || pos >= object->length)
         {
+            // 下标表达式失败，或下标超出声明长度时，报告常量求值失败。
             return failValue(gen);
         }
         // 在声明长度内但未显式初始化的常量数组元素按 0 查询。
@@ -405,6 +424,7 @@ static Value generateLVal(Generator *gen, const SyntaxNode *lval, int constant)
     IrOperand address = generateAddress(gen, lval);
     if (isArray(type))
     {
+        // 整个数组作为表达式出现时携带首地址，例如用于数组实参或 %s。
         return (Value){address, type};
     }
     // 此时有了地址，再读取内存，将取出的值放进独立临时槽。
@@ -423,10 +443,12 @@ static Value *generateArguments(Generator *gen, const SyntaxNode *node,
 {
     if (count == 0)
     {
+        // 零实参时直接返回空指针，当前翻译仍成功。
         return NULL;
     }
     if (count > SIZE_MAX / sizeof(Value))
     {
+        // 实参数组的字节数会超出 size_t 时，结束生成并设置失败标志。
         gen->failed = 1;
         return NULL;
     }
@@ -434,6 +456,7 @@ static Value *generateArguments(Generator *gen, const SyntaxNode *node,
     Value *args = malloc(count * sizeof(Value));
     if (args == NULL)
     {
+        // 编译器申请临时实参表失败，通知外层调用者停止生成。
         gen->failed = 1;
         return NULL;
     }
@@ -444,6 +467,7 @@ static Value *generateArguments(Generator *gen, const SyntaxNode *node,
     }
     if (gen->failed)
     {
+        // 某个实参翻译失败，释放此处申请的实参表再退出。
         free(args);
         return NULL;
     }
@@ -459,6 +483,7 @@ static Value generateBuiltin(Generator *gen, const Symbol *symbol, const Value *
     const char *name = symbol->name;
     if (strcmp(name, "get_int") == 0 || strcmp(name, "get_char") == 0)
     {
+        // 整数或字符输入会产生结果，申请临时槽接收 READ_INT 或 READ_CHAR 的值。
         IrOperand result = newTemporary(gen);
         emit(gen, symbol->type == TYPE_INT ? IR_READ_INT : IR_READ_CHAR, none, none, result);
         return (Value){result, symbol->type};
@@ -466,17 +491,21 @@ static Value generateBuiltin(Generator *gen, const Symbol *symbol, const Value *
 
     if (strcmp(name, "get_string") == 0)
     {
+        // 字符串输入把缓冲区首地址和容量写到 READ_STRING 的前两个操作数。
         emit(gen, IR_READ_STRING, args[0].operand, args[1].operand, none);
     }
     else
     {
+        // 其他内建函数是输出函数，按参数的输出类型选择打印操作码。
         IrOpcode op = IR_PRINT_STRING;
         if (strcmp(name, "put_int") == 0)
         {
+            // put_int 用 PRINT_INT 输出参数的整数值。
             op = IR_PRINT_INT;
         }
         else if (strcmp(name, "put_char") == 0)
         {
+            // put_char 用 PRINT_CHAR 输出字符。put_string 沿用预设的 PRINT_STRING。
             op = IR_PRINT_CHAR;
         }
         emit(gen, op, args[0].operand, none, none);
@@ -496,22 +525,26 @@ static Value generateCall(Generator *gen, const SyntaxNode *node)
     size_t count = symbol->paramCount;
     if (count > (size_t)INT_MAX / 4)
     {
+        // 一个实参占四字节，先检查总参数区大小能否用 int 表示。
         return failValue(gen);
     }
     // 先完整翻译各实参中的调用，随后才为本次调用发出 ARG。
     Value *args = generateArguments(gen, findChild(node, "FuncRParams"), 0, count);
     if (gen->failed)
     {
+        // 实参翻译失败时立即返回错误值，避免再生成本次调用的指令。
         return (Value){none, TYPE_ERROR};
     }
 
     Value result;
     if (symbol->isBuiltin)
     {
+        // 内建函数直接翻译成读写四元式，例如 get_int 转成 READ_INT。
         result = generateBuiltin(gen, symbol, args);
     }
     else
     {
+        // 普通函数生成实参传递和 CALL。有返回值时由临时槽接收结果。
         // 逆序压栈后，第一个参数位于被调用函数入口处的 $sp。
         for (size_t i = count; i > 0; i--)
         {
@@ -536,35 +569,43 @@ static Value generateExpression(Generator *gen, const SyntaxNode *node, int cons
 {
     if (gen->failed || node == NULL)
     {
+        // 遇到空的表达式节点或已有错误，统一返回错误值并结束递归。
         return failValue(gen);
     }
     if (isNode(node, "INTCON") || isNode(node, "CHARCON"))
     {
+        // 整数字面量和字符字面量通过 generateNumber 转为带类型的立即数。
         return generateNumber(node);
     }
     if (isNode(node, "LVal"))
     {
+        // 表达式使用变量或数组时，交给 generateLVal 求值或取得数组首地址。
         return generateLVal(gen, node, constant);
     }
     // 单孩子的文法包装层直接转给孩子，无需为该层单独发 IR。
     if (node->childCount == 1)
     {
+        // 继续向唯一的孩子递归，并把 constant 模式传给它。
         return generateExpression(gen, node->children[0], constant);
     }
 
     if (isNode(node, "UnaryExp"))
     {
+        // 一元表达式再看第一个孩子，区分函数调用、显式类型转换和一元运算符。
         const SyntaxNode *first = node->children[0];
         if (isNode(first, "IDENFR"))
         {
+            // 一元表达式以函数名开头时按调用处理。常量求值位置遇到调用则报告失败。
             return constant ? failValue(gen) : generateCall(gen, node);
         }
         if (isNode(first, "LPARENT"))
         {
+            // 这里的左括号属于显式类型转换，先翻译括号后的操作数。
             // 显式转换的四个孩子为左括号、BType、右括号和操作数。
             Value value = generateExpression(gen, node->children[3], constant);
             if (isNode(node->children[1]->children[0], "CHARTK"))
             {
+                // 转换为 char 时生成截断或直接求出低八位，返回字符类型的结果。
                 return generateOperation(gen, IR_TRUNC_CHAR, value,
                                          (Value){none, TYPE_VOID}, TYPE_CHAR, constant);
             }
@@ -578,10 +619,12 @@ static Value generateExpression(Generator *gen, const SyntaxNode *node, int cons
         Value zero = immediateValue(value.type, 0);
         if (isNode(op, "PLUS"))
         {
+            // 一元正号保留操作数的值与类型，直接返回已经翻译的结果。
             return value;
         }
         if (isNode(op, "MINU"))
         {
+            // 一元负号沿用表达式原来的类型和求值模式，由运算函数处理截断等规则。
             // 用二元减法 0 - x 实现一元负号。
             return generateOperation(gen, IR_SUB, zero, value, value.type, constant);
         }
@@ -591,14 +634,17 @@ static Value generateExpression(Generator *gen, const SyntaxNode *node, int cons
 
     if (isNode(node, "PrimaryExp"))
     {
+        // 单孩子分支已处理普通基本表达式，剩下的 PrimaryExp 是带括号的表达式。
         // 括号表达式的中间孩子是括号内的 Exp。
         return generateExpression(gen, node->children[1], constant);
     }
     if (node->childCount == 3)
     {
+        // 按左表达式、运算符、右表达式三个孩子翻译二元表达式。
         IrOpcode op = binaryOpcode(node->children[1]);
         if (op == IR_MOVE)
         {
+            // binaryOpcode 用 IR_MOVE 标记运算符未找到，此时无法生成当前二元运算。
             return failValue(gen);
         }
         // 先翻译左子树，再翻译右子树。树本身已确定优先级和结合性。
@@ -626,10 +672,12 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     int length = 1;
     if (array)
     {
+        // 数组声明需要先求出元素个数。标量继续使用默认长度 1。
         length = generateExpression(gen, findChild(definition, "ConstExp"), 1).operand.value;
     }
     if (gen->failed || length < 0 || length > INT_MAX / width)
     {
+        // 长度求值失败、长度为负或总字节数超出 int 时，停止处理该定义。
         gen->failed = 1;
         return;
     }
@@ -640,6 +688,7 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     object->length = length;
     if (!object->isGlobal)
     {
+        // 自动局部对象分配帧内槽位。数据段对象通过标签定位，由后端输出空间。
         object->offset = reserveFrame(gen, length, width);
     }
 
@@ -647,6 +696,7 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
         symbol->kind == SYMBOL_CONST ? "ConstInitVal" : "InitVal");
     if (initializer == NULL || gen->failed)
     {
+        // 没有初值时，前面的对象布局已经完成。分配出错时也从这里停止。
         return;
     }
 
@@ -655,17 +705,20 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     size_t count = 0;
     if (string != NULL)
     {
+        // 字符串初值先解码成字节数组，再用下面的长度比较确定显式写入项数。
         text = decodeString(gen, string->token->value);
         // 字符串初值解码后按数组容量截取，余下的元素走补零逻辑。
         count = text.length < (size_t)length ? text.length : (size_t)length;
     }
     else
     {
+        // 标量表达式或花括号列表的初值都来自表达式节点，逐个扫描直接孩子。
         for (size_t i = 0; i < initializer->childCount; i++)
         {
             const SyntaxNode *child = initializer->children[i];
             if (isNode(child, "Exp") || isNode(child, "ConstExp"))
             {
+                // 一个 Exp 或 ConstExp 对应一个显式初值，逗号和花括号留给语法结构。
                 count++;
             }
         }
@@ -675,13 +728,16 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     int constant = object->isGlobal || symbol->kind == SYMBOL_CONST;
     if (count > (size_t)length || count > SIZE_MAX / sizeof(int))
     {
+        // 显式初值不能超过对象元素数，初值表的申请字节数也必须能用 size_t 表示。
         gen->failed = 1;
     }
     if (!gen->failed && constant && count > 0)
     {
+        // 只有编译期已知且至少有一个显式初值时，才申请对象表里的初值数组。
         object->initial = malloc(count * sizeof(int));
         if (object->initial == NULL)
         {
+            // 缓存初值的空间申请失败，后面的初值循环会因失败标志而跳过。
             gen->failed = 1;
         }
     }
@@ -689,12 +745,14 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     // 部分初始化的局部数组需要补零。无初值的局部对象保留未定义初值。
     if (!object->isGlobal && array && count < (size_t)length)
     {
+        // IR_ZERO 的长度是整个数组的字节数，随后的 STORE 会覆盖显式初始化的元素。
         emit(gen, IR_ZERO, reference, immediate(length * width), none);
     }
 
     IrOperand base = reference;
     if (!object->isGlobal && array && count > 0 && !gen->failed)
     {
+        // 局部数组有实际要写入的元素时，预先算一次首地址，供循环中的每项复用。
         base = arrayBase(gen, reference);
     }
     size_t nextExpression = 0;
@@ -703,10 +761,12 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
         Value value;
         if (string != NULL)
         {
+            // 字符串的第 i 个解码字节就是第 i 个初值，直接包装成字符立即数。
             value = immediateValue(TYPE_CHAR, text.bytes[i]);
         }
         else
         {
+            // 从语法树取下一个表达式，再按 constant 选择编译期求值或生成指令。
             const SyntaxNode *child = initializer->children[nextExpression++];
             while (!isNode(child, "Exp") && !isNode(child, "ConstExp"))
             {
@@ -716,11 +776,13 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
         }
         if (constant && !gen->failed)
         {
+            // 成功得到编译期立即数时，将其中的整数值写入初值表并增加登记项数。
             // 缓存已求得的初值，供数据段输出或后续常表达式引用。
             object->initial[object->initialCount++] = value.operand.value;
         }
         if (!object->isGlobal)
         {
+            // 帧内对象要在运行时写入。标量使用自身对象引用，数组先算第 i 项地址。
             IrOperand address = array ? indexAddress(gen, base, immediate((int)i), width) : base;
             emit(gen, IR_STORE, value.operand, immediate(width), address);
         }
@@ -740,6 +802,7 @@ static void generateDeclaration(Generator *gen, const SyntaxNode *declaration)
         const SyntaxNode *child = items->children[i];
         if (isNode(child, "ConstDef") || isNode(child, "VarDef"))
         {
+            // 一条声明可能包含多个定义。按顺序处理 ConstDef 和 VarDef，类型和标点由前端处理。
             generateDefinition(gen, child);
         }
     }
@@ -756,10 +819,12 @@ static void generateBlock(Generator *gen, const SyntaxNode *block)
         const SyntaxNode *item = block->children[i]->children[0];
         if (isNode(item, "Decl"))
         {
+            // BlockItem 包的是声明时，继续拆出其中的变量或常量定义。
             generateDeclaration(gen, item);
         }
         else
         {
+            // BlockItem 包的是语句时，由 generateStatement 判断其具体种类。
             generateStatement(gen, item);
         }
     }
@@ -773,11 +838,13 @@ static void emitText(Generator *gen, const unsigned char *text, size_t length)
 {
     if (length == 0 || gen->failed)
     {
+        // 空文本段和已失败的翻译都可以直接返回，跳过字符串登记。
         return;
     }
     int id;
     if (!addIrString(gen->program, text, length, &id))
     {
+        // 文本片段复制进字符串表失败，尚未取得可用编号，结束当前文本段的翻译。
         gen->failed = 1;
         return;
     }
@@ -797,6 +864,7 @@ static void generatePrintf(Generator *gen, const SyntaxNode *stmt)
     Value *args = generateArguments(gen, stmt, 4, count);
     if (gen->failed)
     {
+        // 实参翻译失败时立即退出，此时格式串缓冲区尚未创建。
         return;
     }
 
@@ -808,6 +876,7 @@ static void generatePrintf(Generator *gen, const SyntaxNode *stmt)
     {
         if (format.bytes[i] != '%')
         {
+            // 当前字节是普通文本，继续扫描。下一次遇到占位符时再一起登记这段文本。
             continue;
         }
 
@@ -821,6 +890,7 @@ static void generatePrintf(Generator *gen, const SyntaxNode *stmt)
         }
         if (arg == count)
         {
+            // 已经用完实参却又遇到占位符，先报告失败再退出循环，避免访问 args 越界。
             gen->failed = 1;
             break;
         }
@@ -834,10 +904,12 @@ static void generatePrintf(Generator *gen, const SyntaxNode *stmt)
     }
     if (arg != count)
     {
+        // 扫描完成后仍有实参未匹配到占位符，标记格式串与实参不匹配。
         gen->failed = 1;
     }
     if (!gen->failed && start < format.length)
     {
+        // 最后一个占位符之后仍有文本时，登记这个尾段，例如末尾的换行符。
         emitText(gen, format.bytes + start, format.length - start);
     }
     // emitText 已将各片段复制进 IR 字符串表，原格式串缓冲区可以释放。
@@ -855,17 +927,20 @@ static void generateCondition(Generator *gen, const SyntaxNode *node,
 {
     if (gen->failed)
     {
+        // 条件翻译此前已失败，停止递归和后续的跳转生成。
         return;
     }
     int logicalAnd = isNode(node, "LAndExp");
     int logicalOr = isNode(node, "LOrExp");
     if (isNode(node, "Cond") || ((logicalAnd || logicalOr) && node->childCount == 1))
     {
+        // Cond 和只有一个孩子的逻辑节点是包装层，继续翻译子节点并沿用两个出口。
         generateCondition(gen, node->children[0], onTrue, onFalse);
         return;
     }
     if (logicalAnd || logicalOr)
     {
+        // 当前节点含逻辑运算，给右侧分配入口标签，再调整左侧条件的出口。
         // && 仅在左侧为真时跳入右侧，|| 仅在左侧为假时跳入右侧。
         IrOperand rightLabel = newLabel(gen);
         generateCondition(gen, node->children[0],
@@ -899,6 +974,7 @@ static void generateIf(Generator *gen, const SyntaxNode *stmt)
     generateStatement(gen, stmt->children[4]);
     if (hasElse)
     {
+        // 有 else 时把假分支放在真分支后面，先发一个跳转让真分支执行完后能越过它。
         jump(gen, end);
         mark(gen, onFalse);
         generateStatement(gen, stmt->children[6]);
@@ -945,16 +1021,19 @@ static void generateSwitch(Generator *gen, const SyntaxNode *stmt)
     size_t count = stmt->childCount - 6;
     if (count == 0 || gen->failed)
     {
+        // 选择表达式失败，或 switch 没有分支时结束。此前已翻译选择表达式。
         return;
     }
     if (count > SIZE_MAX / sizeof(IrOperand))
     {
+        // 分支标签数组的分配字节数会超出 size_t，结束翻译并记录失败。
         gen->failed = 1;
         return;
     }
     IrOperand *labels = malloc(count * sizeof(IrOperand));
     if (labels == NULL)
     {
+        // 标签数组申请失败，当前 switch 无法继续生成匹配跳转。
         gen->failed = 1;
         return;
     }
@@ -967,10 +1046,12 @@ static void generateSwitch(Generator *gen, const SyntaxNode *stmt)
         labels[i] = newLabel(gen);
         if (isNode(branch->children[0], "DEFAULTTK"))
         {
+            // default 记录为所有 case 比较失败时的跳转目标。
             fallback = labels[i];
         }
         else
         {
+            // 普通 case 取标签字面量作比较值，相等时直接跳到这一项的入口。
             Value match = generateNumber(branch->children[1]->children[0]);
             emit(gen, IR_BRANCH_EQ, selector.operand, match.operand, labels[i]);
         }
@@ -989,6 +1070,7 @@ static void generateSwitch(Generator *gen, const SyntaxNode *stmt)
         {
             if (isNode(branch->children[j], "Stmt"))
             {
+                // 只翻译标签下的语句节点。case、常量和冒号已用于上一轮匹配。
                 generateStatement(gen, branch->children[j]);
             }
         }
@@ -1007,16 +1089,19 @@ static void generateStatement(Generator *gen, const SyntaxNode *stmt)
 {
     if (gen->failed)
     {
+        // 已有生成错误时返回，等待外层释放生成过程中登记的数据。
         return;
     }
 
     const SyntaxNode *first = stmt->children[0];
     if (isNode(first, "Block"))
     {
+        // 遇到花括号包住的语句块，递归处理块里的声明和语句。
         generateBlock(gen, first);
     }
     else if (isNode(first, "LVal"))
     {
+        // 以 LVal 开头的 Stmt 是赋值，类型用来决定 STORE 写入的字节数。
         const Symbol *symbol = getSymbol(gen, first->children[0]);
         // 左值只求写入地址，右侧表达式才生成要写入的值。
         IrOperand address = generateAddress(gen, first);
@@ -1025,10 +1110,12 @@ static void generateStatement(Generator *gen, const SyntaxNode *stmt)
     }
     else if (isNode(first, "Exp"))
     {
+        // 表达式语句仍要求值以保留函数调用等效果，调用者在此处丢弃运算结果。
         generateExpression(gen, first, 0);
     }
     else if (isNode(first, "RETURNTK"))
     {
+        // return 可以带返回表达式，也可以为空，统一用 IR_RETURN 表示。
         const SyntaxNode *exp = findChild(stmt, "Exp");
         // return 带表达式时将值放入 arg1。空 return 使用空操作数。
         IrOperand value = exp == NULL ? none : generateExpression(gen, exp, 0).operand;
@@ -1036,26 +1123,32 @@ static void generateStatement(Generator *gen, const SyntaxNode *stmt)
     }
     else if (isNode(first, "PRINTFTK"))
     {
+        // printf 的格式串和实参交给 generatePrintf 拆成对应的输出指令。
         generatePrintf(gen, stmt);
     }
     else if (isNode(first, "IFTK"))
     {
+        // 遇到 if，把条件、真分支和可选的 else 交给 generateIf 生成跳转。
         generateIf(gen, stmt);
     }
     else if (isNode(first, "WHILETK"))
     {
+        // 遇到 while，由 generateWhile 设置循环条件入口、循环体和出口。
         generateWhile(gen, stmt);
     }
     else if (isNode(first, "SWITCHTK"))
     {
+        // 遇到 switch，由 generateSwitch 生成各 case 的匹配和分支语句。
         generateSwitch(gen, stmt);
     }
     else if (isNode(first, "BREAKTK"))
     {
+        // break 使用最近一层循环或 switch 保存的出口，直接生成无条件跳转。
         jump(gen, gen->breakTarget);
     }
     else if (isNode(first, "CONTINUETK"))
     {
+        // continue 使用当前循环的继续目标，跳回该循环的条件判断。
         jump(gen, gen->continueTarget);
     }
 }
@@ -1076,6 +1169,7 @@ static void generateFunction(Generator *gen, const SyntaxNode *node, int id)
     const SyntaxNode *params = findChild(node, "FuncFParams");
     if (params != NULL)
     {
+        // 有形参列表时按顺序为各形参分配本地槽位，并发出 PARAM。
         int position = 0;
         for (size_t i = 0; i < params->childCount && !gen->failed; i += 2)
         {
@@ -1097,6 +1191,7 @@ static void generateFunction(Generator *gen, const SyntaxNode *node, int id)
     emit(gen, IR_FUNC_END, function, none, none);
     if (!gen->failed)
     {
+        // 各槽位均已成功安排后，把帧大小向上取整到八的倍数。
         // 所有局部对象和临时值分配完成后，回填最终的栈帧大小。
         int frame = (gen->frameBytes + 7) / 8 * 8;
         gen->program->data[entry].arg2 = immediate(frame);
@@ -1113,12 +1208,14 @@ int generateIr(IrProgram *program, const SyntaxNode *root, const SymbolTable *sy
     if (symbols->symbolCount > (size_t)INT_MAX ||
         symbols->symbolCount >= SIZE_MAX / sizeof(IrObject))
     {
+        // 符号编号必须能放入 IR 操作数，带保留项的对象表也必须能安全分配。
         return 0;
     }
     // 符号编号从 1 开始。多留第 0 项，代码生成可直接用编号索引。
     program->objects = calloc(symbols->symbolCount + 1, sizeof(IrObject));
     if (program->objects == NULL)
     {
+        // 对象表申请失败时返回 0，通知编译器入口结束代码生成。
         return 0;
     }
     program->objectCount = symbols->symbolCount + 1;
@@ -1130,6 +1227,7 @@ int generateIr(IrProgram *program, const SyntaxNode *root, const SymbolTable *sy
         generateDeclaration(&gen, root->children[firstFunction++]);
         if (gen.failed)
         {
+            // 任一全局声明翻译失败，立即将失败结果交给调用者。
             return 0;
         }
     }

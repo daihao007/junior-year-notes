@@ -19,10 +19,12 @@ static void stackAccess(FILE *out, const char *op, const char *reg,
 {
     if (offset >= -32768 && offset <= 32767)
     {
+        // 偏移能编码为 16 位有符号数，直接放进 op reg, offset(base) 的偏移字段。
         fprintf(out, "    %s %s, %d(%s)\n", op, reg, offset, base);
     }
     else
     {
+        // 偏移较大，先在 $t8 中算出完整地址，再以 0($t8) 为地址执行读写。
         fprintf(out, "    li $t8, %d\n    addu $t8, %s, $t8\n    %s %s, 0($t8)\n",
                 offset, base, op, reg);
     }
@@ -36,14 +38,17 @@ static void adjustStack(FILE *out, int amount)
 {
     if (amount == 0)
     {
+        // 增量为零时直接返回，例如无参函数返回后可跳过参数区回收。
         return;
     }
     if (amount >= -32768 && amount <= 32767)
     {
+        // 增量可用一条 addiu 编码。负值划出空间，正值回收空间。
         fprintf(out, "    addiu $sp, $sp, %d\n", amount);
     }
     else
     {
+        // 增量超出 addiu 的立即数范围，先装进 $t8，再用寄存器加法更新 $sp。
         fprintf(out, "    li $t8, %d\n    addu $sp, $sp, $t8\n", amount);
     }
 }
@@ -56,14 +61,17 @@ static void loadValue(FILE *out, const char *reg, IrOperand operand)
 {
     if (operand.kind == IR_IMMEDIATE)
     {
+        // 立即数的 value 就是要用的数，生成 li 把它交给目标寄存器。
         fprintf(out, "    li %s, %d\n", reg, operand.value);
     }
     else if (operand.kind == IR_STRING)
     {
+        // 字符串操作数的 value 是编号，生成 la 取出对应 str_N 标签的首地址。
         fprintf(out, "    la %s, str_%d\n", reg, operand.value);
     }
     else
     {
+        // 这里的操作数是 IR_TEMP。value 是帧内偏移，读出的四字节可以是数值或地址。
         stackAccess(out, "lw", reg, "$fp", operand.value);
     }
 }
@@ -86,6 +94,7 @@ static void loadAddress(const MipsWriter *writer, const char *reg, IrOperand add
     FILE *out = writer->out;
     if (address.kind != IR_OBJECT)
     {
+        // 临时槽已保存算好的元素地址，交给 loadValue 读取这个地址值。
         loadValue(out, reg, address);
         return;
     }
@@ -93,14 +102,17 @@ static void loadAddress(const MipsWriter *writer, const char *reg, IrOperand add
     const IrObject *object = &writer->program->objects[address.value];
     if (object->isGlobal)
     {
+        // 全局和局部 static 对象在数据段，通过 obj_N 标签取得实际地址。
         fprintf(out, "    la %s, obj_%d\n", reg, address.value);
     }
     else if (object->offset <= 32767)
     {
+        // 局部对象的偏移是非负的。在 16 位有符号立即数范围内，用 addiu 计算 $fp 加偏移。
         fprintf(out, "    addiu %s, $fp, %d\n", reg, object->offset);
     }
     else
     {
+        // 先用目标寄存器装入大偏移，再加 $fp。同一个寄存器最后保存完整地址。
         fprintf(out, "    li %s, %d\n    addu %s, $fp, %s\n",
                 reg, object->offset, reg, reg);
     }
@@ -115,9 +127,11 @@ static void objectAccess(const MipsWriter *writer, const char *op, const char *r
 {
     if (address.kind == IR_OBJECT)
     {
+        // IR_OBJECT 的 value 是对象表下标，可以用它查询存储位置。
         const IrObject *object = &writer->program->objects[address.value];
         if (!object->isGlobal)
         {
+            // 普通局部对象已有固定的帧内偏移，可直接用 $fp 和该偏移生成读写指令。
             stackAccess(writer->out, op, reg, "$fp", object->offset);
             return;
         }
@@ -146,6 +160,7 @@ static void writeData(FILE *out, const IrProgram *program)
             fprintf(out, "%u", (unsigned int)str->bytes[j]);
             if (j % 16 == 15 || j + 1 == str->length)
             {
+                // 每 16 个字节换行，最后一组不足 16 个字节时也换行，保证终止字节另起一行。
                 fputc('\n', out);
             }
         }
@@ -157,11 +172,13 @@ static void writeData(FILE *out, const IrProgram *program)
         const IrObject *object = &program->objects[i];
         if (!object->isGlobal)
         {
+            // 普通局部对象在函数栈帧中，跳过它的数据段标签和初值输出。
             continue;
         }
 
         if (object->width == 4)
         {
+            // 四字节对象从 2 的 2 次方字节边界开始，先对齐再写标签。
             fputs("    .align 2\n", out);
         }
         fprintf(out, "obj_%d:\n", (int)i);
@@ -169,21 +186,25 @@ static void writeData(FILE *out, const IrProgram *program)
         {
             if (j % 16 == 0)
             {
+                // 每组首项先写汇编指示符。字符元素用 .byte，整数元素用 .word。
                 fputs(object->width == 1 ? "    .byte " : "    .word ", out);
             }
             else
             {
+                // 同一行第二项及其后的初值前加逗号，数值由下面的 fprintf 写出。
                 fputs(", ", out);
             }
             fprintf(out, "%d", object->initial[j]);
             if (j % 16 == 15 || j + 1 == object->initialCount)
             {
+                // 已经输出一组 16 项或整个对象的最后一个显式初值时，结束当前行。
                 fputc('\n', out);
             }
         }
         int padding = (object->length - (int)object->initialCount) * object->width;
         if (padding > 0)
         {
+            // 显式初值少于对象长度，按剩余元素数乘宽度，用 .space 留出剩余字节。
             fprintf(out, "    .space %d\n", padding);
         }
     }
@@ -200,16 +221,19 @@ static void beginFunction(MipsWriter *writer, const IrQuad *quad)
     writer->frame = quad->arg2.value;
     if (writer->function == 0)
     {
+        // 函数编号 0 专门用于 main，输出汇编入口标签 main。
         fputs("main:\n", out);
     }
     else
     {
+        // 普通函数以编号生成 fn_N，CALL 使用同一个编号定位函数入口。
         fprintf(out, "fn_%d:\n", writer->function);
     }
     // 帧大小由 IR 生成时回填，包含保存区、局部对象和临时槽。
     adjustStack(out, -writer->frame);
     if (writer->function != 0)
     {
+        // 普通函数需要返回调用处，所以在更新 $fp 前先保存调用者的 $fp 和返回地址 $ra。
         // 递归和嵌套调用各有自己的返回地址及帧指针。
         fputs("    sw $fp, 0($sp)\n    sw $ra, 4($sp)\n", out);
     }
@@ -226,10 +250,12 @@ static void endFunction(const MipsWriter *writer)
     fprintf(out, "fn_end_%d:\n", writer->function);
     if (writer->function == 0)
     {
+        // 主函数的统一出口调用 MARS 10 号服务，结束程序运行。
         fputs("    li $v0, 10\n    syscall\n", out);
     }
     else
     {
+        // 先把本帧的 $fp 复制到 $sp，恢复旧 $fp 后仍可通过 $sp 读取保存的 $ra。
         // 从本帧起点取回旧 $fp 和 $ra，随后回收本帧并返回调用处。
         fputs("    move $sp, $fp\n    lw $fp, 0($sp)\n    lw $ra, 4($sp)\n", out);
         adjustStack(out, writer->frame);
@@ -278,6 +304,7 @@ static void writeIo(FILE *out, const IrQuad *quad, int serial)
             fprintf(out, "    li $v0, %d\n    syscall\n", quad->op == IR_READ_INT ? 5 : 12);
             if (quad->op == IR_READ_CHAR)
             {
+                // 字符服务的结果需要收窄到一个字节。整数服务返回的 32 位结果直接保留。
                 // 将读到的字符规范为 0 到 255 的无符号字节值。
                 fputs("    andi $v0, $v0, 255\n", out);
             }
@@ -324,6 +351,7 @@ static int writeInstruction(MipsWriter *writer, const IrQuad *quad, int serial)
         {
             if (quad->arg1.value > (INT_MAX - writer->frame) / 4)
             {
+                // 检查帧大小加实参序号乘四的结果能否放入 int，再计算实参偏移。
                 return 0;
             }
             // 参数位于被调函数自己的帧之上，每个传入参数占 4 字节。
@@ -345,6 +373,7 @@ static int writeInstruction(MipsWriter *writer, const IrQuad *quad, int serial)
             adjustStack(out, 4 * quad->arg2.value);
             if (quad->result.kind != IR_NONE)
             {
+                // 非 void 调用的 CALL 带结果槽，把 $v0 写回调用者的临时槽供后续取值。
                 saveTemporary(out, "$v0", quad->result);
             }
             break;
@@ -352,6 +381,7 @@ static int writeInstruction(MipsWriter *writer, const IrQuad *quad, int serial)
             // 普通函数将返回值送入 $v0，主函数的尾声负责结束目标程序。
             if (writer->function != 0 && quad->arg1.kind != IR_NONE)
             {
+                // 普通函数有返回值时装入 $v0。空 return 和 main 的 return 直接走统一出口。
                 loadValue(out, "$v0", quad->arg1);
             }
             // 所有显式 return 汇合到同一段函数尾声。
@@ -371,6 +401,7 @@ static int writeInstruction(MipsWriter *writer, const IrQuad *quad, int serial)
             loadValue(out, "$t1", quad->arg2);
             if (quad->op == IR_INDEX_WORD)
             {
+                // 整型下标要换算成字节偏移，稍后的 addu 才能把它与首地址相加。
                 // 四字节元素的下标乘 4，得到从数组基址开始的字节偏移。
                 fputs("    sll $t1, $t1, 2\n", out);
             }
@@ -444,6 +475,7 @@ int writeMips(FILE *output, const IrProgram *program)
 {
     if (program->size > (size_t)INT_MAX)
     {
+        // 辅助标签用 int 类型的四元式序号命名，指令过多时结束翻译。
         return 0;
     }
     writeData(output, program);
@@ -454,6 +486,7 @@ int writeMips(FILE *output, const IrProgram *program)
     {
         if (!writeInstruction(&writer, &program->data[i], (int)i))
         {
+            // 任一四元式翻译失败立即向调用者报告失败，停止生成后续汇编。
             return 0;
         }
     }

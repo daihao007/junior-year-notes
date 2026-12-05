@@ -23,6 +23,7 @@ static void *growArray(void *data, size_t *capacity, size_t itemSize)
 {
     if (*capacity > SIZE_MAX / itemSize / 2)
     {
+        // 容量翻倍后会超出 size_t 能表示的字节数，提前结束扩容。
         return NULL;
     }
 
@@ -30,6 +31,7 @@ static void *growArray(void *data, size_t *capacity, size_t itemSize)
     void *larger = realloc(data, next * itemSize);
     if (larger != NULL)
     {
+        // realloc 成功后才更新容量。分配失败时调用者仍持有原来的数组和容量。
         *capacity = next;
     }
     return larger;
@@ -43,9 +45,11 @@ int emitIr(IrProgram *program, IrQuad quad)
 {
     if (program->size == program->capacity)
     {
+        // 已用项数等于容量，追加这条四元式前需要先扩展指令表。
         IrQuad *larger = growArray(program->data, &program->capacity, sizeof(IrQuad));
         if (larger == NULL)
         {
+            // 扩容失败时报告插入失败，保留原指令表和已用项数。
             return 0;
         }
         program->data = larger;
@@ -65,15 +69,18 @@ int addIrString(IrProgram *program, const unsigned char *bytes, size_t length, i
 {
     if (program->stringCount > (size_t)INT_MAX)
     {
+        // 字符串表的下一项编号要写入 int 类型的 IR 操作数，超出范围时拒绝登记。
         return 0;
     }
     // 表容量按 IrString 项数计算，每项只记录字节指针和长度。
     if (program->stringCount == program->stringCapacity)
     {
+        // 字符串表的表项已用满，先增加可登记的 IrString 项数。
         IrString *larger = growArray(
             program->strings, &program->stringCapacity, sizeof(IrString));
         if (larger == NULL)
         {
+            // 字符串表扩容失败，原表和 stringCount 保持有效。
             return 0;
         }
         program->strings = larger;
@@ -83,6 +90,7 @@ int addIrString(IrProgram *program, const unsigned char *bytes, size_t length, i
     unsigned char *copy = malloc(length == 0 ? 1 : length);
     if (copy == NULL)
     {
+        // 字节副本申请失败，当前字符串尚未登记，编号和计数尚未更新。
         return 0;
     }
     memcpy(copy, bytes, length);
@@ -100,6 +108,7 @@ static int signedWord(uint32_t word)
 {
     if (word <= INT32_MAX)
     {
+        // 最高位为零，word 可以直接转换成 int。最高位为一的补码值由后面的公式计算。
         return (int)word;
     }
     return -1 - (int)(UINT32_MAX - word);
@@ -121,6 +130,7 @@ int evaluateIrOperation(IrOpcode op, int left, int right, int *result)
         case IR_MOD:
             if (right == 0 || (left == INT32_MIN && right == -1))
             {
+                // 除数为零，或 INT32_MIN 除以 -1 时，宿主 C 的有符号除法无法合法求值。
                 return 0;
             }
             *result = op == IR_DIV ? left / right : left % right;
@@ -151,6 +161,7 @@ void optimizeIr(IrProgram *program)
             (quad->arg2.kind == IR_IMMEDIATE || quad->op == IR_TRUNC_CHAR) &&
             evaluateIrOperation(quad->op, quad->arg1.value, quad->arg2.value, &result))
         {
+            // 只折叠输入值已知且可成功求值的运算。字符截断只需要第一个立即数。
             quad->op = IR_MOVE;
             quad->arg1 = (IrOperand){IR_IMMEDIATE, result};
             quad->arg2 = (IrOperand){IR_NONE, 0};
@@ -209,6 +220,7 @@ static void writeIrData(FILE *output, const IrProgram *program)
 {
     if (program->stringCount > 0)
     {
+        // 表里有字符串时打印标题，随后每个 sN 单独列出对应的字节。
         fputs("\n# Strings (bytes, excluding terminator)\n", output);
     }
     for (size_t i = 0; i < program->stringCount; i++)
@@ -229,15 +241,18 @@ static void writeIrData(FILE *output, const IrProgram *program)
         // 对象表按符号编号索引，只列出实际分配了存储的项。
         if (object->width == 0)
         {
+            // 宽度为零表示这项没有分配对象存储，例如函数符号在对象表中留出的空项。
             continue;
         }
         if (!heading)
         {
+            // 遇到第一个有效对象时写一次标题，后面的对象直接接在该标题下。
             fputs("\n# Objects\n", output);
             heading = 1;
         }
         if (object->isGlobal)
         {
+            // 数据段对象打印显式初值，方便根据 vN 查看后端将写入的数据。
             fprintf(output, "v%d: data width=%d length=%d initial:", (int)i,
                     object->width, object->length);
             for (size_t j = 0; j < object->initialCount; j++)
@@ -247,6 +262,7 @@ static void writeIrData(FILE *output, const IrProgram *program)
         }
         else
         {
+            // 帧内对象打印相对 $fp 的偏移。数组形参另外标明该槽位存的是首地址。
             fprintf(output, "v%d: frame+%d width=%d length=%d%s", (int)i,
                     object->offset, object->width, object->length,
                     object->isArrayParameter ? " array-parameter" : "");
