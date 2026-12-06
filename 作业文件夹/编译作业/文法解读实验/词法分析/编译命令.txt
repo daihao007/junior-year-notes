@@ -1,1 +1,3 @@
 gcc -Wall -Wextra -std=c11 parser.c token.c syntax_tree.c error_list.c symbol.c semantic.c ir.c ir_gen.c mips.c -o compiler.exe
+.\compiler.exe --no-opt
+java -jar mars-2026-BUAA.jar mips.txt
