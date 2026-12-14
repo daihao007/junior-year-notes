@@ -147,29 +147,6 @@ int evaluateIrOperation(IrOpcode op, int left, int right, int *result)
 }
 
 /*
- * 对 program 做就地常量折叠。逐条检查四元式，仅尝试计算立即数操作数。
- * 求值成功后将原指令改为 MOVE，arg1 改为求得的常量，arg2 清空，result 保持原槽位。
- * 这样后续指令仍能从同一位置读取结果，控制流与栈帧布局也沿用生成阶段的记录。
- */
-void optimizeIr(IrProgram *program)
-{
-    for (size_t i = 0; i < program->size; i++)
-    {
-        IrQuad *quad = &program->data[i];
-        int result;
-        if (quad->arg1.kind == IR_IMMEDIATE &&
-            (quad->arg2.kind == IR_IMMEDIATE || quad->op == IR_TRUNC_CHAR) &&
-            evaluateIrOperation(quad->op, quad->arg1.value, quad->arg2.value, &result))
-        {
-            // 只折叠输入值已知且可成功求值的运算。字符截断只需要第一个立即数。
-            quad->op = IR_MOVE;
-            quad->arg1 = (IrOperand){IR_IMMEDIATE, result};
-            quad->arg2 = (IrOperand){IR_NONE, 0};
-        }
-    }
-}
-
-/*
  * 将 op 映射成用于调试文件的指令名，返回静态字符串。
  * 例如 IR_MARK 显示为 LABEL。调用者传入已经生成的合法操作码。
  */

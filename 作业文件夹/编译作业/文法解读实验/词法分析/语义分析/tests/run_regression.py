@@ -269,6 +269,8 @@ def build(executable, defines=(), source_dir=SOURCE_DIR):
     sources = SOURCE_FILES
     if (source_dir / "ir_gen.c").is_file():
         sources += ("ir.c", "ir_gen.c", "mips.c")
+    if (source_dir / "optimize.c").is_file():
+        sources += ("optimize.c",)
     command += [str(source_dir / name) for name in sources]
     command += ["-o", str(executable)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)

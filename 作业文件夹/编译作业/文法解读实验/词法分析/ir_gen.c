@@ -545,7 +545,7 @@ static Value generateCall(Generator *gen, const SyntaxNode *node)
     else
     {
         // 普通函数生成实参传递和 CALL。有返回值时由临时槽接收结果。
-        // 逆序压栈后，第一个参数位于被调用函数入口处的 $sp。
+        // 基线后端逆序压栈，优化后端根据这组 ARG 的总数还原形参序号。
         for (size_t i = count; i > 0; i--)
         {
             emit(gen, IR_ARG, args[i - 1].operand, none, none);
@@ -685,6 +685,8 @@ static void generateDefinition(Generator *gen, const SyntaxNode *definition)
     // isGlobal 表示后端放入数据段。局部 static 也使用静态存储。
     object->isGlobal = symbol->scopeId == 1 || symbol->kind == SYMBOL_STATIC_VAR;
     object->width = width;
+    object->isConst = symbol->kind == SYMBOL_CONST;
+    object->isArray = array;
     object->length = length;
     if (!object->isGlobal)
     {

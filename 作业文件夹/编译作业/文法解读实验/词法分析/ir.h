@@ -60,6 +60,8 @@ typedef struct
 typedef struct
 {
     int isGlobal;          // 全局或局部 static 对象放入数据段
+    int isConst;           // 只读标量可以从编译期初值表传播，数组仍需保留地址
+    int isArray;           // 数组实体必须保留可寻址的内存，即使长度只有 1
     int isArrayParameter;  // 形参槽内存的是传入的数组地址
     int offset;            // 栈对象相对当前 $fp 的字节偏移
     int width;             // 单项宽度，以字节计。0 表示表项未分配
@@ -70,6 +72,7 @@ typedef struct
 
 typedef struct
 {
+    int optimized;          // 只有经过 optimizeIr 才启用寄存器分配和指令选择优化
     IrQuad *data;           // 按翻译顺序保存的四元式
     size_t size;            // 有效指令数
     size_t capacity;        // 指令数组容量

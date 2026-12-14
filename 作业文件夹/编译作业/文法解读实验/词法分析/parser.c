@@ -23,7 +23,7 @@
 #endif
 
 #ifndef IR_OPTIMIZE_ENABLED
-#define IR_OPTIMIZE_ENABLED 0
+#define IR_OPTIMIZE_ENABLED 1
 #endif
 
 #ifndef PARSER_DEBUG_ENABLED
