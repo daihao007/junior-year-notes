@@ -1,0 +1,381 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SysY 编译器设计文档</title><style>
+*{box-sizing:border-box}body{background:#eef3f5;color:#173147;font:16px/1.75 'Microsoft YaHei',sans-serif;margin:auto;max-width:960px;padding:24px}header{position:sticky;top:0;background:#15344a;color:white;padding:14px;z-index:1}button{font:inherit;padding:4px 12px;border:0;border-radius:5px;background:#d8f3ec;cursor:pointer;margin-right:10px}section{background:white;padding:22px 32px;margin:24px 0;border-radius:10px}aside{background:#edf7f5;padding:16px;border-left:3px solid #168675;font-size:14px}h2{margin:4px 0 12px}h3{font-size:16px;color:#12675e;margin-bottom:6px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:white;padding:10px}textarea,input{width:100%;font:inherit;border:1px solid #bdcdd4;padding:10px;border-radius:5px}textarea{min-height:110px;resize:vertical}article{display:none;white-space:pre-wrap;overflow-wrap:anywhere}a{color:#12675e}small{display:block} @page{size:A4;margin:21mm}
+@media print{body{background:white;padding:0;font:12pt/1.75 SimSun}header,aside,textarea,input,nav{display:none}article{display:block}section{margin:0;padding:0}h2,h3{break-after:avoid}h2{font-size:16pt;margin-top:18pt}h3{font-size:13pt}h1{text-align:center;font-size:21pt}body.guide aside{display:block}body.guide article,body.guide h3{display:none}body.guide section{break-inside:avoid}body.guide{font:11pt/1.5 sans-serif}body.guide aside{font-size:10pt}body.guide details{display:none}}
+</style></head><body><header><button onclick="save()">下载填写副本</button><button onclick="publish()">打印 / 另存 PDF</button><span id="statusText">已填 2 / 22</span></header>
+<h1>SysY 编译器设计文档</h1><nav>请独立撰写。绿色区域只供核对，打印时自动隐藏。每阶段按真实经历填写，区分模型建议、实际采纳和亲手修改。没有原始记录时注明回顾性整理。填写后下载副本保留进度。<br>源码行号对应「代码优化实验 / 交付 / 竞速排序_编译器源码.zip」。</nav>
+<input value="戴昊　24373468"><article>戴昊　24373468</article><section><h2>1　参考编译器介绍</h2><aside>可选阅读对象 chibicc。沿 main.c 的 cc1 追踪 tokenize_file、preprocess、parse、codegen。各阶段接收和返回什么？chibicc.h 把哪些结构暴露给后续阶段？请填写自己实际阅读的版本与出处。<br><a href="https://github.com/rui314/chibicc/blob/main/main.c">main.c</a>　<a href="https://github.com/rui314/chibicc/blob/main/chibicc.h">chibicc.h</a>　<a href="https://github.com/rui314/chibicc">仓库与说明</a></aside><h3>阅读对象与来源</h3><textarea>核验 &lt;示例&gt; &amp; 内容</textarea><article>核验 &lt;示例&gt; &amp; 内容</article><h3>总体结构与文件组织</h3><textarea></textarea><article></article><h3>接口设计与数据传递</h3><textarea></textarea><article></article></section><section><h2>2　编译器总体设计</h2><aside>从 parser.c 的 main 画出调用顺序。哪一步会阻止后端执行？语法树借用了谁的内存？对照参考编译器，哪些接口需要重新设计？<details><summary>parser.c　L1631　main</summary><pre>int main(int argc, char **argv)
+{
+    int enableOptimization = IR_OPTIMIZE_ENABLED;
+    for (int i = 1; i &lt; argc; i++)
+    {
+        if (strcmp(argv[i], "--opt") == 0)
+        {
+            enableOptimization = 1;
+        }
+        else if (strcmp(argv[i], "--no-opt") == 0)
+        {
+            enableOptimization = 0;
+        }
+    }</pre></details><details><summary>parser.c　L1482　parseCompUnit</summary><pre>int parseCompUnit(Parser *parser)
+{
+    ParserMark start = markParser(parser);
+
+    // {Decl}
+    while (isGlobalDeclStart(parser))
+    {
+        if (!parseDecl(parser))
+        {
+            rollbackParser(parser, start);
+            return 0;
+        }
+    }
+</pre></details><details><summary>parser.c　L2033　analyzeSemantics</summary><pre>        semanticOk = analyzeSemantics(&amp;semantic, parser.nodes[0]);
+
+        if (!semanticOk)
+        {
+            fprintf(stderr, "Semantic analysis could not complete\n");
+        }
+    }
+
+    // semanticOk 是过程完成状态，不是无语义错误；还必须检查错误表及词法错误计数。
+    int canOutputSymbols =
+        result &amp;&amp;
+        semanticOk &amp;&amp;
+        lexicalErrorCount == 0 &amp;&amp;
+        errors.size == 0;</pre></details><details><summary>parser.c　L2062　generateIr</summary><pre>        codegenOk = generateIr(&amp;ir, parser.nodes[0], &amp;symbols);
+        if (codegenOk &amp;&amp; enableOptimization)
+        {
+            // 优化就地修改 IR，后续两份输出都基于这份修改后的数据。
+            optimizeIr(&amp;ir);
+        }
+        if (codegenOk)
+        {
+            // 调试文件和 MIPS 后端都读取同一份 IR。
+            codegenOk = (irOutput == NULL || writeIr(irOutput, &amp;ir))
+                     &amp;&amp; writeMips(mipsOutput, &amp;ir);
+        }
+        // 即使生成中途失败，也在这里回收已经分配的 IR 内存。
+        freeIrProgram(&amp;ir);</pre></details><details><summary>parser.c　L2066　optimizeIr</summary><pre>            optimizeIr(&amp;ir);
+        }
+        if (codegenOk)
+        {
+            // 调试文件和 MIPS 后端都读取同一份 IR。
+            codegenOk = (irOutput == NULL || writeIr(irOutput, &amp;ir))
+                     &amp;&amp; writeMips(mipsOutput, &amp;ir);
+        }
+        // 即使生成中途失败，也在这里回收已经分配的 IR 内存。
+        freeIrProgram(&amp;ir);
+    }
+
+    // 两个文件分别关闭。即使一个文件关闭失败，也会关闭另一个。
+    if (irOutput != NULL &amp;&amp; fclose(irOutput) != 0)</pre></details><details><summary>parser.c　L2072　writeMips</summary><pre>                     &amp;&amp; writeMips(mipsOutput, &amp;ir);
+        }
+        // 即使生成中途失败，也在这里回收已经分配的 IR 内存。
+        freeIrProgram(&amp;ir);
+    }
+
+    // 两个文件分别关闭。即使一个文件关闭失败，也会关闭另一个。
+    if (irOutput != NULL &amp;&amp; fclose(irOutput) != 0)
+    {
+        codegenOk = 0;
+    }
+    if (mipsOutput != NULL &amp;&amp; fclose(mipsOutput) != 0)
+    {
+        codegenOk = 0;</pre></details><details><summary>parser.c　L182　freeParserTrees</summary><pre>void freeParserTrees(Parser *parser)
+{
+    while (parser-&gt;nodeCount &gt; 0)
+    {
+        parser-&gt;nodeCount--;
+        freeSyntaxTree(parser-&gt;nodes[parser-&gt;nodeCount]);
+    }
+
+    free(parser-&gt;nodes);
+    parser-&gt;nodes = NULL;
+    parser-&gt;nodeCapacity = 0;
+    parser-&gt;pos = 0;
+}
+</pre></details><small>parser.c　1631　main · 1482　parseCompUnit · 2033　analyzeSemantics · 2062　generateIr · 2066　optimizeIr · 2072　writeMips · 182　freeParserTrees</small></aside><h3>总体结构与文件组织</h3><textarea></textarea><article></article><h3>接口设计与执行顺序</h3><textarea></textarea><article></article><h3>实现后的调整</h3><textarea></textarea><article></article></section><section><h2>3　词法分析设计</h2><aside>对照 int、intx、!= 和跨行注释。如何保存原文、判断双字符运算符并更新行号？从独立 lexer.c 到交付包的入口有什么变化？<details><summary>parser.c　L1518　getWordType</summary><pre>const char *getWordType(const char *word){
+    const struct {
+        const char *text;
+        const char *type;
+    } keywords[] = {
+        {"const", "CONSTTK"},
+        {"int", "INTTK"},
+        {"char", "CHARTK"},
+        {"static", "STATICTK"},
+        {"main", "MAINTK"},
+        {"void", "VOIDTK"},
+        {"if", "IFTK"},
+        {"else", "ELSETK"},
+        {"while", "WHILETK"},</pre></details><details><summary>parser.c　L1670　fgetc</summary><pre>    while((ch = fgetc(source)) != EOF){
+        //putchar(ch);
+        if(ch == '\n'){
+            line++;
+            continue;
+        }
+
+        if(isspace(ch)){
+            continue;
+        }
+
+        //转义字符
+        if (ch == '\'')
+        {</pre></details><details><summary>parser.c　L1724　addToken</summary><pre>            if (!addToken(&amp;tokens, "CHARCON", word, line))
+            {
+                fprintf(stderr, "Failed to add token\n");
+                freeTokenList(&amp;tokens);
+                freeErrorList(&amp;errors);
+                fclose(lexer);
+                fclose(source);
+                return 1;
+            }
+            fprintf(lexer, "CHARCON %s\n", word);
+            continue;
+        }
+
+        //字符串常量处理</pre></details><small>parser.c　1518　getWordType · 1670　fgetc · 1724　addToken</small><small>交互记录　词法分析\词法分析_AI交互记录_20261006\对话记录.md　|　用户消息起始行 12, 118, 123, 208, 276, 353</small></aside><h3>编码前的设计</h3><textarea></textarea><article></article><h3>编码完成后的修改</h3><textarea></textarea><article></article><h3>模型生成代码评价与人工修改</h3><textarea></textarea><article></article></section><section><h2>4　语法分析设计</h2><aside>用 a[i]=1; 和 a[i]+1; 跟踪 parseStmt。试探失败后要恢复什么？2+3*4 的优先级和 a-b-c 的结合性分别由哪段逻辑决定？<details><summary>parser.c　L1106　parseStmt</summary><pre>int parseStmt(Parser *parser)
+{
+    ParserMark start = markParser(parser);
+
+    // 嵌套语句块
+    if (checkToken(parser, "LBRACE"))
+    {
+        if (!parseBlock(parser))
+        {
+            rollbackParser(parser, start);
+            return 0;
+        }
+
+        return finishNode(parser, start, "Stmt");</pre></details><details><summary>parser.c　L114　rollbackParser</summary><pre>void rollbackParser(Parser *parser, ParserMark mark)
+{
+    while (parser-&gt;nodeCount &gt; mark.nodeCount)
+    {
+        parser-&gt;nodeCount--;
+        freeSyntaxTree(parser-&gt;nodes[parser-&gt;nodeCount]);
+        parser-&gt;nodes[parser-&gt;nodeCount] = NULL;
+    }
+
+    parser-&gt;pos = mark.pos;
+    // 回退也撤销这次试探记录的错误，防止换一条分支后重复或误报。
+    parser-&gt;errors-&gt;size = mark.errorCount;
+}
+</pre></details><details><summary>parser.c　L573　parseAddExp</summary><pre>int parseAddExp(Parser *parser)
+{
+    ParserMark start = markParser(parser);
+
+    if (!parseMulExp(parser) ||
+        !finishNode(parser, start, "AddExp"))
+    {
+        rollbackParser(parser, start);
+        return 0;
+    }
+
+    // 每次包装保留左子树，恢复原文法的左结合结构。
+    while (checkToken(parser, "PLUS") ||
+           checkToken(parser, "MINU"))</pre></details><details><summary>parser.c　L543　parseMulExp</summary><pre>int parseMulExp(Parser *parser)
+{
+    ParserMark start = markParser(parser);
+
+    if (!parseUnaryExp(parser) ||
+        !finishNode(parser, start, "MulExp"))
+    {
+        rollbackParser(parser, start);
+        return 0;
+    }
+
+    // 每次包装保留左子树，恢复原文法的左结合结构。
+    while (checkToken(parser, "MULT") ||
+           checkToken(parser, "DIV") ||</pre></details><small>parser.c　1106　parseStmt · 114　rollbackParser · 573　parseAddExp · 543　parseMulExp</small><small>交互记录　词法分析\语法分析\语法分析_AI交互记录_20261017\对话记录.md　|　用户消息起始行 10, 134, 235, 375, 428, 488</small></aside><h3>编码前的设计</h3><textarea></textarea><article></article><h3>编码完成后的修改</h3><textarea></textarea><article></article><h3>模型生成代码评价与人工修改</h3><textarea></textarea><article></article></section><section><h2>5　语义分析设计</h2><aside>用内外层同名变量追踪作用域。离开内层后如何恢复查找？树上的 symbolId 怎样帮助后端？找一个非法实参并记录错误行。<details><summary>symbol.c　L17　enterScope</summary><pre>int enterScope(SymbolTable *table){
+    //数组空间不足时扩容
+    if(table-&gt;scopeCount == table-&gt;scopeCapacity){
+        size_t newCapacity = table-&gt;scopeCapacity == 0 ? 8 : table-&gt;scopeCapacity * 2;
+        Scope *newScopes = realloc(table-&gt;scopes, newCapacity * sizeof(Scope));
+
+        if(newScopes == NULL){
+            return 0;
+        }
+
+        table-&gt;scopes = newScopes;
+        table-&gt;scopeCapacity = newCapacity;
+    }
+</pre></details><details><summary>symbol.c　L44　leaveScope</summary><pre>void leaveScope(SymbolTable *table){
+    if(table-&gt;currentScopeId == 0){
+        return;
+    }
+
+    Scope *scope = &amp;table-&gt;scopes[table-&gt;currentScopeId - 1];
+    table-&gt;currentScopeId = scope-&gt;parentId;
+}
+
+//声明名字时，只查当前作用域，判断是否重定义
+const Symbol *findSymbolInCurrentScope(const SymbolTable *table,const char *name){
+    for (size_t i = 0; i &lt; table-&gt;symbolCount;i++){
+        const Symbol *symbol = &amp;table-&gt;symbols[i];
+</pre></details><details><summary>symbol.c　L87　addSymbol</summary><pre>int addSymbol(SymbolTable *table,const Symbol *source){
+    if(table-&gt;currentScopeId == 0 ){
+        return -1;
+    }
+
+    //重定义只检查当前作用域
+    if(findSymbolInCurrentScope(table,source-&gt;name)!=NULL){
+        return 0;
+    }
+
+    Symbol newSymbol = *source;
+    newSymbol.scopeId = table-&gt;currentScopeId;
+
+    //为名字分配独立的内存，并复制字符串</pre></details><small>symbol.c　17　enterScope · 44　leaveScope · 87　addSymbol</small><details><summary>semantic.c　L1500　analyzeNode</summary><pre>static void analyzeNode(SemanticContext *context,const SyntaxNode *node){
+    if(context-&gt;memoryError || node == NULL){
+        return;
+    }
+
+    if(node-&gt;kind == NODE_TERMINAL){
+        return;
+    }
+
+    if(isNode(node,"ConstDecl")||isNode(node,"VarDecl")){
+        analyzeDeclaration(context, node);
+        return;
+    }
+</pre></details><details><summary>semantic.c　L1655　analyzeSemantics</summary><pre>int analyzeSemantics(
+    SemanticContext *context,
+    const SyntaxNode *root)
+{
+    if (context-&gt;memoryError || !isNode(root, "CompUnit"))
+    {
+        return 0;
+    }
+
+    // 第一次进入作用域，创建编号为 1 的全局作用域。
+    if (enterScope(context-&gt;symbols) == 0)
+    {
+        context-&gt;memoryError = 1;
+        return 0;</pre></details><small>semantic.c　1500　analyzeNode · 1655　analyzeSemantics</small><small>交互记录　词法分析\语义分析\语义分析_AI交互记录_20261025\对话记录.md　|　用户消息起始行 12, 94, 240, 314, 408, 531</small></aside><h3>编码前的设计</h3><textarea></textarea><article></article><h3>编码完成后的修改</h3><textarea></textarea><article></article><h3>模型生成代码评价与人工修改</h3><textarea></textarea><article></article></section><section><h2>6　代码生成设计</h2><aside>从一个函数调用追到四元式和栈帧。条件右侧有输出时，哪个跳转能绕过它？比较生成前后临时量、标签与寄存器的对应关系。<details><summary>ir_gen.c　L1208　generateIr</summary><pre>int generateIr(IrProgram *program, const SyntaxNode *root, const SymbolTable *symbols)
+{
+    if (symbols-&gt;symbolCount &gt; (size_t)INT_MAX ||
+        symbols-&gt;symbolCount &gt;= SIZE_MAX / sizeof(IrObject))
+    {
+        // 符号编号必须能放入 IR 操作数，带保留项的对象表也必须能安全分配。
+        return 0;
+    }
+    // 符号编号从 1 开始。多留第 0 项，代码生成可直接用编号索引。
+    program-&gt;objects = calloc(symbols-&gt;symbolCount + 1, sizeof(IrObject));
+    if (program-&gt;objects == NULL)
+    {
+        // 对象表申请失败时返回 0，通知编译器入口结束代码生成。
+        return 0;</pre></details><details><summary>ir_gen.c　L927　generateCondition</summary><pre>static void generateCondition(Generator *gen, const SyntaxNode *node,
+                              IrOperand onTrue, IrOperand onFalse)
+{
+    if (gen-&gt;failed)
+    {
+        // 条件翻译此前已失败，停止递归和后续的跳转生成。
+        return;
+    }
+    int logicalAnd = isNode(node, "LAndExp");
+    int logicalOr = isNode(node, "LOrExp");
+    if (isNode(node, "Cond") || ((logicalAnd || logicalOr) &amp;&amp; node-&gt;childCount == 1))
+    {
+        // Cond 和只有一个孩子的逻辑节点是包装层，继续翻译子节点并沿用两个出口。
+        generateCondition(gen, node-&gt;children[0], onTrue, onFalse);</pre></details><details><summary>ir_gen.c　L521　generateCall</summary><pre>static Value generateCall(Generator *gen, const SyntaxNode *node)
+{
+    const SyntaxNode *identifier = node-&gt;children[0];
+    const Symbol *symbol = getSymbol(gen, identifier);
+    size_t count = symbol-&gt;paramCount;
+    if (count &gt; (size_t)INT_MAX / 4)
+    {
+        // 一个实参占四字节，先检查总参数区大小能否用 int 表示。
+        return failValue(gen);
+    }
+    // 先完整翻译各实参中的调用，随后才为本次调用发出 ARG。
+    Value *args = generateArguments(gen, findChild(node, "FuncRParams"), 0, count);
+    if (gen-&gt;failed)
+    {</pre></details><small>ir_gen.c　1208　generateIr · 927　generateCondition · 521　generateCall</small><details><summary>mips.c　L454　beginFunction</summary><pre>static void beginFunction(MipsWriter *writer, const IrQuad *quad)
+{
+    FILE *out = writer-&gt;out;
+    writer-&gt;function = quad-&gt;arg1.value;
+    writer-&gt;frame = quad-&gt;arg2.value;
+    if (writer-&gt;program-&gt;optimized) allocateRegisters(writer, quad);
+    if (writer-&gt;function == 0)
+    {
+        // 函数编号 0 专门用于 main，输出汇编入口标签 main。
+        fputs("main:\n", out);
+    }
+    else
+    {
+        // 普通函数以编号生成 fn_N，CALL 使用同一个编号定位函数入口。</pre></details><details><summary>mips.c　L1418　writeMips</summary><pre>int writeMips(FILE *output, const IrProgram *program)
+{
+    if (program-&gt;size &gt; (size_t)INT_MAX)
+    {
+        // 辅助标签用 int 类型的四元式序号命名，指令过多时结束翻译。
+        return 0;
+    }
+    writeData(output, program);
+    fputs("\n.text\n.globl main\n", output);
+
+    size_t entry = 0;
+    LoopPlan *plans = program-&gt;optimized ? calloc(program-&gt;size, sizeof(*plans)) : NULL;
+    MipsWriter writer = {.out = output, .program = program};
+    for (size_t i = 0; i &lt; program-&gt;size; i++)</pre></details><small>mips.c　454　beginFunction · 1418　writeMips</small><small>交互记录　代码生成-MIPS-AI对话记录.zip　|　用户消息起始行 9, 234, 453, 723, 745, 764</small><small>交付包本地复测　int f(){printf("X");return 1;} int main(){int a;a=2+3*4;if(0&amp;&amp;f()){a=0;}printf("%d\n",a);return 0;}
+<br>两种模式均输出 14，无 X。ir.txt 从 29 行变为 16 行，mips.txt 从 81 行变为 28 行。</small></aside><h3>编码前的设计</h3><textarea></textarea><article></article><h3>编码完成后的修改</h3><textarea></textarea><article></article><h3>模型生成代码评价与人工修改</h3><textarea></textarea><article></article></section><section><h2>7　代码优化设计</h2><aside>分开检查四元式改写和后端寄存器分配。哪些指令即使结果未使用也不能删？选一段优化前后的输出解释差异，区分文件行数与执行周期。<details><summary>optimize.c　L518　optimizeIr</summary><pre>void optimizeIr(IrProgram *p)
+{
+    optimizeFunctions(p);
+    if (p-&gt;optimized &amp;&amp; inlineLeaves(p)) optimizeFunctions(p);
+}</pre></details><details><summary>optimize.c　L89　propagate</summary><pre>static void propagate(const IrProgram *p, IrQuad *code, size_t n, size_t words)
+{
+    Known *temps = calloc(words, sizeof(*temps));
+    Known *slots = calloc(p-&gt;objectCount, sizeof(*slots));
+    size_t *expressions = calloc(n, sizeof(*expressions));
+    if (!temps || !slots || !expressions) goto done;
+    size_t start = 1, memoryStart = 1;
+    for (size_t i = 1; i + 1 &lt; n; i++)
+    {
+        IrQuad *q = &amp;code[i];
+        if (q-&gt;op == IR_MARK) start = i;
+        // 全局对象、数组和指针形参会产生别名。遇到可能写内存的调用或输入，
+        // 清除所有可别名的读写记录；局部标量及已经算好的地址仍然有效。
+        if (q-&gt;op == IR_CALL || q-&gt;op == IR_READ_STRING) memoryStart = i;</pre></details><details><summary>optimize.c　L467　inlineLeaves</summary><pre>static int inlineLeaves(IrProgram *p)
+{
+    const IrQuad **leaf = calloc(p-&gt;objectCount, sizeof(*leaf));
+    IrProgram out = {0};
+    out.data = calloc(p-&gt;capacity, sizeof(*out.data));
+    out.capacity = p-&gt;capacity;
+    if (!leaf || !out.data) goto fallback;
+    for (size_t i = 0; i &lt; p-&gt;size; i++)
+    {
+        const IrQuad *fn = p-&gt;data + i;
+        if (fn-&gt;op == IR_FUNC_BEGIN &amp;&amp; fn-&gt;arg1.value &amp;&amp; smallLeaf(p, fn))
+            leaf[fn-&gt;arg1.value] = fn;
+    }
+    size_t entry = 0;</pre></details><small>optimize.c　518　optimizeIr · 89　propagate · 467　inlineLeaves</small><details><summary>mips.c　L63　allocateRegisters</summary><pre>static void allocateRegisters(MipsWriter *w, const IrQuad *code)
+{
+    int end = 1;
+    while (code[end].op != IR_FUNC_END) end++;
+    w-&gt;shortBranch = end &lt; 1000; // 每个 IR 展开少于 32 条基本指令，保守限制短分支范围
+    w-&gt;leaf = 1;
+    w-&gt;flushGlobals = 0;
+    w-&gt;outgoing = 0;
+    w-&gt;saveCount = w-&gt;pending = 0;
+    size_t words = (size_t)w-&gt;frame / 4;
+    w-&gt;temps = words &lt;= 2000000 ? calloc(words, sizeof(Interval)) : NULL;
+    w-&gt;objects = calloc(w-&gt;program-&gt;objectCount, sizeof(Allocation));
+    int *marks = calloc(w-&gt;program-&gt;capacity, sizeof(int));
+    int *loops = calloc((size_t)end + 1, sizeof(int));</pre></details><details><summary>mips.c　L1024　compareBranch</summary><pre>static int compareBranch(const MipsWriter *w, const IrQuad *q, int position, int back)
+{
+    if (!w-&gt;temps || !w-&gt;shortBranch || q-&gt;op &lt; IR_EQ || q-&gt;op &gt; IR_GE) return 0;
+    const IrQuad *jump = q + 1;
+    if ((jump-&gt;op != IR_BRANCH_EQ &amp;&amp; jump-&gt;op != IR_BRANCH_NE) ||
+        jump-&gt;arg1.kind != IR_TEMP || jump-&gt;arg1.value != q-&gt;result.value ||
+        jump-&gt;arg2.kind != IR_IMMEDIATE || jump-&gt;arg2.value != 0 ||
+        w-&gt;temps[q-&gt;result.value / 4].last != position + 1) return 0;
+    int positive = jump-&gt;op == IR_BRANCH_NE;
+    const char *a = sourceReg(w, q-&gt;arg1, "$t0");
+    const char *b;
+    int equal;
+    if (q-&gt;op == IR_EQ || q-&gt;op == IR_NE)
+    {</pre></details><small>mips.c　63　allocateRegisters · 1024　compareBranch</small><small>交互记录　代码优化实验\交付\竞速排序_AI交互记录.zip　|　用户消息起始行 5, 27, 45, 49, 63, 192</small><small>交付目录 FinalCycles.csv 第 15 行　A14 记录为 496 → 109 周期，降幅 78.0242%。这是历史数据，配套文件为 testfile14 压缩包。</small></aside><h3>编码前的设计</h3><textarea></textarea><article></article><h3>编码完成后的修改</h3><textarea></textarea><article></article><h3>模型生成代码评价与人工修改</h3><textarea></textarea><article></article></section><script>
+const items=[...document.querySelectorAll('textarea,input')];
+function refresh(){let n=0;for(let x of items){x.nextElementSibling.textContent=x.value;if(x.value.trim())n++}statusText.textContent='已填 '+n+' / '+items.length}
+function save(){refresh();let copy=document.documentElement.cloneNode(true);copy.querySelectorAll('textarea,input').forEach((x,i)=>{if(i)x.textContent=items[i].value;else x.setAttribute('value',items[i].value)});let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>'+copy.outerHTML],{type:'text/html;charset=utf-8'}));a.download='SysY设计文档_个人副本.html';a.click()}
+function publish(){refresh();let x=items.find(x=>!x.value.trim());if(x){x.focus();alert('还有空白项，请按实际情况填写。');return}print()}
+onbeforeprint=refresh;oninput=refresh;refresh()
+</script></body></html>

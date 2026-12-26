@@ -121,6 +121,7 @@ static int signedWord(uint32_t word)
  */
 int evaluateIrOperation(IrOpcode op, int left, int right, int *result)
 {
+    // 前端常量求值和优化器折叠使用同一套规则。返回 0 时优化器保留原指令，不把失败当成结果为 0。
     switch (op)
     {
         case IR_ADD: *result = signedWord((uint32_t)left + (uint32_t)right); return 1;
@@ -135,6 +136,7 @@ int evaluateIrOperation(IrOpcode op, int left, int right, int *result)
             }
             *result = op == IR_DIV ? left / right : left % right;
             return 1;
+        // 字符按无符号字节处理，比较结果规范为 0 或 1，供后续条件分支判断。
         case IR_TRUNC_CHAR: *result = left & 255; return 1;
         case IR_EQ: *result = left == right; return 1;
         case IR_NE: *result = left != right; return 1;

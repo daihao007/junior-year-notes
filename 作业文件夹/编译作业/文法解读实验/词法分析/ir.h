@@ -87,6 +87,7 @@ void initIrProgram(IrProgram *program);
 int emitIr(IrProgram *program, IrQuad quad);
 int addIrString(IrProgram *program, const unsigned char *bytes, size_t length, int *id);
 int evaluateIrOperation(IrOpcode op, int left, int right, int *result);
+// 就地优化整份 IR。内部可能替换 data 数组，调用者应重新从 program 取指令，不能继续使用旧指针。
 void optimizeIr(IrProgram *program);
 int writeIr(FILE *output, const IrProgram *program);
 void freeIrProgram(IrProgram *program);

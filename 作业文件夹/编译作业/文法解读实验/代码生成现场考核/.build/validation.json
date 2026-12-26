@@ -1,0 +1,178 @@
+{
+  "schemaVersion": "presentation-finalization.v1",
+  "finalSha256": "c865a33349952551e27d957a4d1088553a048db00128ccc4e8fc6260f92258e2",
+  "byteCount": 24340,
+  "packageIntegrity": {
+    "chart_count": 0,
+    "claim_boundary": "Structural package checks only; no slide text, notes, formulas, chart values, or native PowerPoint execution were inspected.",
+    "finding_count": 0,
+    "findings": [],
+    "notes_parts_skipped": 1,
+    "relationship_part_count": 12,
+    "slide_count": 1,
+    "status": "pass",
+    "exitCode": 0,
+    "findingCount": 0,
+    "warnings": []
+  },
+  "presentationLayout": {
+    "finding_count": 0,
+    "findings": [],
+    "font_policy": {
+      "chart_workbook_text_uses": {},
+      "checked_text_script_count": 32,
+      "native_font_rendering_verified": false,
+      "observed_font_families": [
+        "SimSun"
+      ],
+      "observed_font_use_counts": {
+        "SimSun": 32
+      },
+      "passed": true,
+      "performed": true,
+      "primary_font_families": [
+        "SimSun"
+      ],
+      "size_grid": {
+        "increment_pt": 0.5,
+        "nonconforming_uses": 0,
+        "passed": true,
+        "preserved_source_uses": 9
+      }
+    },
+    "semantic_headings_checked_by_slide": {
+      "1": 0
+    },
+    "slide_count": 1,
+    "slide_size_in": [
+      16.6667,
+      9.375
+    ],
+    "speaker_notes_slides_checked": 1,
+    "subtitle_rules": {
+      "checked_slides": 1,
+      "matched_rules": [],
+      "passed": true,
+      "performed": true,
+      "template_sha256": null
+    },
+    "warning_count": 0,
+    "warnings": [],
+    "exitCode": 0,
+    "findingCount": 0,
+    "fontPolicy": {
+      "chart_workbook_text_uses": {},
+      "checked_text_script_count": 32,
+      "native_font_rendering_verified": false,
+      "observed_font_families": [
+        "SimSun"
+      ],
+      "observed_font_use_counts": {
+        "SimSun": 32
+      },
+      "passed": true,
+      "performed": true,
+      "primary_font_families": [
+        "SimSun"
+      ],
+      "size_grid": {
+        "increment_pt": 0.5,
+        "nonconforming_uses": 0,
+        "passed": true,
+        "preserved_source_uses": 9
+      }
+    }
+  },
+  "fontSelection": {
+    "basis": "reference",
+    "approvedFamilies": [
+      "SimSun"
+    ],
+    "scriptFonts": {},
+    "userRequestQuoteSha256": null,
+    "referenceSha256": "9f23cde96f06ffe5622d61315f2dc0f542cb8429ce7374b4d8169da958ae41cb",
+    "referenceFontsVerifiedInEncodedText": true,
+    "chart_workbook_text_uses": {},
+    "checked_text_script_count": 32,
+    "native_font_rendering_verified": false,
+    "observed_font_families": [
+      "SimSun"
+    ],
+    "observed_font_use_counts": {
+      "SimSun": 32
+    },
+    "passed": true,
+    "performed": true,
+    "primary_font_families": [
+      "SimSun"
+    ],
+    "size_grid": {
+      "increment_pt": 0.5,
+      "nonconforming_uses": 0,
+      "passed": true,
+      "preserved_source_uses": 9
+    }
+  },
+  "firstPartyImport": {
+    "performed": true,
+    "passed": true,
+    "slideCount": 1,
+    "sha256": "c865a33349952551e27d957a4d1088553a048db00128ccc4e8fc6260f92258e2",
+    "runtimeNodeModules": "C:\\Users\\daihao\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+    "nodeExecutable": "C:\\Users\\daihao\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe"
+  },
+  "nativeTableArithmetic": {
+    "performed": true,
+    "checked_column_count": 0,
+    "checks": [],
+    "claim_boundary": "Displayed-value arithmetic with rounding tolerance; not source-data verification.",
+    "eligible_table_count": 0,
+    "finding_count": 0,
+    "findings": [],
+    "native_table_count": 0,
+    "passed": true,
+    "schema_version": "presentation-native-table-arithmetic.v1",
+    "skipped_tables": [],
+    "slide_count": 1,
+    "warning_count": 0,
+    "warnings": []
+  },
+  "nativeChartTitles": {
+    "performed": true,
+    "checks": [],
+    "finding_count": 0,
+    "findings": [],
+    "native_chart_count": 0,
+    "native_powerpoint_verified": false,
+    "passed": true,
+    "presentation_sha256": "c865a33349952551e27d957a4d1088553a048db00128ccc4e8fc6260f92258e2",
+    "review_items": [],
+    "schema_version": "presentation-native-chart-titles.v1",
+    "slide_count": 1,
+    "source_text_emitted": false,
+    "unresolved_linked_title_count": 0
+  },
+  "sourceDerivedPolicyFlags": [
+    "--expected-slide-size-emu",
+    "15240000,8572500",
+    "--validate-bullet-geometry",
+    "--cover-role",
+    "none",
+    "--expected-slide-count",
+    "1",
+    "--require-semantic-heading-punctuation",
+    "--approved-font-family",
+    "SimSun",
+    "--check-subtitle-rules",
+    "--subtitle-rule-template",
+    "E:\\Users\\daihao\\Documents\\junior-year-notes\\作业文件夹\\编译作业\\文法解读实验\\语义分析现场考核\\交付\\语义分析实现流程_参考图版.pptx"
+  ],
+  "nativeChartValidation": {
+    "detectedOwnerSlides": [],
+    "detectedChartCount": 0,
+    "targetApplication": null,
+    "sourceChartOwnersExplicitlyDeclared": false,
+    "validatorRan": false,
+    "passed": true
+  }
+}

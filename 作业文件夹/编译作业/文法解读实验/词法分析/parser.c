@@ -22,6 +22,7 @@
 #define IR_OUTPUT_ENABLED 1
 #endif
 
+// 默认开启优化。编译器构建时可用 -DIR_OPTIMIZE_ENABLED=0 修改默认值，运行时参数还可覆盖它。
 #ifndef IR_OPTIMIZE_ENABLED
 #define IR_OPTIMIZE_ENABLED 1
 #endif
@@ -1631,6 +1632,7 @@ const char *getDoubleCharType(int first, int second)
 int main(int argc, char **argv)
 {
     int enableOptimization = IR_OPTIMIZE_ENABLED;
+    // 从第一个命令行参数开始扫描。若同时给出两个开关，最后一次匹配决定本次编译模式。
     for (int i = 1; i < argc; i++)
     {
         if (strcmp(argv[i], "--opt") == 0)
@@ -2060,6 +2062,7 @@ int main(int argc, char **argv)
         initIrProgram(&ir);
         // 树提供语法结构和 symbolId，符号表提供每个编号的类型与签名。
         codegenOk = generateIr(&ir, parser.nodes[0], &symbols);
+        // 前端生成成功后才允许改写四元式。关闭时保留原 IR，后端也不会建立优化模式的寄存器绑定。
         if (codegenOk && enableOptimization)
         {
             // 优化就地修改 IR，后续两份输出都基于这份修改后的数据。
